@@ -247,7 +247,7 @@ java.lang.IndexOutOfBoundsException
     let expected = "\
 java.lang.IndexOutOfBoundsException
     at java.util.ArrayList.get(ArrayList.java:411)
-    at com.android.tools.r8.Internal.foo(Internal.java:0)
+    at com.android.tools.r8.Internal.foo(Internal.java:10)
 ";
 
     let mapper = ProguardMapper::from(AMBIGUOUS_WITH_MULTIPLE_LINE_MAPPINGS_MAPPING);

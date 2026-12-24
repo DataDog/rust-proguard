@@ -86,7 +86,7 @@ fn test_outside_line_range_stacktrace() {
     at some.other.Class.method1(Class.java:42)
     at some.other.Class.method1(Class.java:42)
     at some.Class.a(Class.java:27)
-    at some.Class.method2(Class.java:0)
+    at some.Class.method2(Class.java:11)
 "#;
 
     assert_remap_stacktrace(OUTSIDE_LINE_RANGE_STACKTRACE_MAPPING, input, expected);
@@ -111,8 +111,8 @@ fn test_preamble_line_number_stacktrace() {
 "#;
 
     let expected = r#"Exception in thread "main" java.lang.NullPointerException
-    at kotlin.ResultKt.createFailure(Result.kt:0)
-    at kotlin.ResultKt.createFailure(Result.kt:0)
+    at kotlin.ResultKt.createFailure(Result.kt:122)
+    at kotlin.ResultKt.createFailure(Result.kt:122)
     at kotlin.ResultKt.createFailure(Result.kt:122)
     at kotlin.ResultKt.createFailure(Result.kt:124)
 "#;

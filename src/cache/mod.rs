@@ -1163,6 +1163,13 @@ fn resolve_no_line_frames<'a>(
         return resolve_base_entries(cache, frame, &base_entries, outer_source_file);
     }
 
+    // If every range belongs to the same method, report that method at its first line.
+    if let Some((member, line)) = resolve_single_method(members) {
+        return map_member_without_lines(cache, frame, member, outer_source_file, Some(line))
+            .into_iter()
+            .collect();
+    }
+
     // No base entries — check if the first range group forms an inline group
     // (multiple entries sharing the same startline/endline). If so, resolve
     // that group with proper output lines. Otherwise, fall back to emitting
@@ -1217,6 +1224,43 @@ fn resolve_no_line_frames<'a>(
         }
     }
     frames
+}
+
+/// Finds the only method the given range entries can belong to, with its approximate line.
+///
+/// Each range is represented by its outermost non-synthesized entry, i.e. the method that
+/// physically contains the inlined ones. Ranges with only synthesized entries are ignored,
+/// unless there are no others. The line is that of the first range that has one, or 0.
+///
+/// Returns `None` if the ranges belong to different methods (overloads included).
+///
+/// This mirrors `resolve_single_method` in [`crate::mapper`]; keep the two in sync.
+fn resolve_single_method(members: &[raw::Member]) -> Option<(&raw::Member, usize)> {
+    let ranges =
+        || members.chunk_by(|a, b| a.startline() == b.startline() && a.endline() == b.endline());
+
+    let mut candidates: Vec<&raw::Member> = ranges()
+        .filter_map(|range| range.iter().rfind(|m| !m.is_synthesized()))
+        .collect();
+    if candidates.is_empty() {
+        candidates = ranges().filter_map(|range| range.last()).collect();
+    }
+
+    let first = *candidates.first()?;
+    let is_single_method = candidates.iter().all(|m| {
+        m.original_class_offset == first.original_class_offset
+            && m.original_name_offset == first.original_name_offset
+            && m.params_offset == first.params_offset
+    });
+    if !is_single_method {
+        return None;
+    }
+
+    let line = candidates
+        .iter()
+        .find_map(|m| compute_member_output_line(m))
+        .unwrap_or(0);
+    Some((first, line))
 }
 
 /// Resolves output lines for base (endline==0) entries when the frame has no line number.
