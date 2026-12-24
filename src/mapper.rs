@@ -71,6 +71,8 @@ struct MemberMapping<'s> {
     original_class: Option<&'s str>,
     original_file: Option<&'s str>,
     original: &'s str,
+    /// The original method's argument string.
+    original_arguments: &'s str,
     original_startline: Option<usize>,
     original_endline: Option<usize>,
     is_synthesized: bool,
@@ -318,6 +320,15 @@ fn resolve_no_line_frames<'s>(
         return;
     }
 
+    // If every range belongs to the same method, report that method at its first line.
+    // Its rewrite rules are not collected: they trim inlined frames, and there are none.
+    if let Some((member, line)) = resolve_single_method(mapping_entries) {
+        collected
+            .frames
+            .push(map_member_without_lines(frame, member, Some(line)));
+        return;
+    }
+
     // No base entries — check if the first range group forms an inline group
     // (multiple entries sharing the same startline/endline). If so, resolve
     // that group with proper output lines. Otherwise, fall back to emitting
@@ -366,6 +377,44 @@ fn resolve_no_line_frames<'s>(
             }
         }
     }
+}
+
+/// Finds the only method the given range entries can belong to, with its approximate line.
+///
+/// Each range is represented by its outermost non-synthesized entry, i.e. the method that
+/// physically contains the inlined ones. Ranges with only synthesized entries are ignored,
+/// unless there are no others. The line is that of the first range that has one, or 0.
+///
+/// Returns `None` if the ranges belong to different methods (overloads included).
+///
+/// This mirrors `resolve_single_method` in [`crate::cache`]; keep the two in sync.
+fn resolve_single_method<'a, 's>(
+    members: &'a [MemberMapping<'s>],
+) -> Option<(&'a MemberMapping<'s>, usize)> {
+    let ranges = || members.chunk_by(|a, b| a.startline == b.startline && a.endline == b.endline);
+
+    let mut candidates: Vec<&MemberMapping<'s>> = ranges()
+        .filter_map(|range| range.iter().rfind(|m| !m.is_synthesized))
+        .collect();
+    if candidates.is_empty() {
+        candidates = ranges().filter_map(|range| range.last()).collect();
+    }
+
+    let first = *candidates.first()?;
+    let is_single_method = candidates.iter().all(|m| {
+        m.original_class == first.original_class
+            && m.original == first.original
+            && m.original_arguments == first.original_arguments
+    });
+    if !is_single_method {
+        return None;
+    }
+
+    let line = candidates
+        .iter()
+        .find_map(|m| m.original_startline.filter(|&line| line > 0))
+        .unwrap_or(0);
+    Some((first, line))
 }
 
 /// Resolves output lines for base (endline==0) entries when the frame has no line number.
@@ -597,6 +646,7 @@ impl<'s> ProguardMapper<'s> {
             original_class,
             original_file,
             original: member.method.name.as_str(),
+            original_arguments: member.method.arguments,
             original_startline: member.original_startline,
             original_endline: member.original_endline,
             is_synthesized,
